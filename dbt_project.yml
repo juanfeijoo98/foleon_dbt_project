@@ -1,0 +1,8 @@
+name: 'foleon_dbt_project'
+version: '1.0.0'
+profile: 'default'
+config-version: 2
+
+models:
+  foleon_dbt_project:
+    +materialized: view

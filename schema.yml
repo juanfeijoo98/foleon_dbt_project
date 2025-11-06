@@ -1,0 +1,145 @@
+version: 2
+
+# Sources: raw data coming from the different marketing/CRM platforms
+sources:
+  - name: google_ads
+    description: "Raw Google Ads data loaded into BigQuery."
+    tables:
+      - name: campaign_performance
+        description: "Daily performance by campaign coming from Google Ads."
+
+  - name: linkedin_ads
+    description: "Raw LinkedIn Ads data loaded into BigQuery."
+    tables:
+      - name: campaign_performance
+        description: "Daily campaign-level metrics from LinkedIn Ads."
+
+  - name: ga4
+    description: "Google Analytics 4 export in BigQuery (event-based)."
+    tables:
+      - name: events
+        description: "All GA4 events with event_params. Used to rebuild user journeys."
+
+  - name: hubspot
+    description: "HubSpot CRM data (deals, contacts, etc.)."
+    tables:
+      - name: deals
+        description: "Deals/opportunities that we will link to marketing touchpoints."
+
+# Models: transformed tables built in DBT
+models:
+  # STAGING LAYER
+ 
+  - name: stg_google_ads
+    description: "Google Ads data cleaned and with standardized column names."
+    columns:
+      - name: campaign_id
+        description: "Unique campaign identifier in Google Ads."
+        tests:
+          - not_null
+      - name: campaign_date
+        description: "Date of the metrics."
+        tests:
+          - not_null
+
+  - name: stg_linkedin_ads
+    description: "LinkedIn Ads performance data, prepared to be joined with other ad sources."
+    columns:
+      - name: campaign_id
+        tests:
+          - not_null
+      - name: campaign_date
+        tests:
+          - not_null
+
+  - name: stg_ga4
+    description: "Flattened GA4 events with the marketing fields we need (source, medium, campaign)."
+    columns:
+      - name: user_pseudo_id
+        description: "GA4 anonymous user id used to group events."
+        tests:
+          - not_null
+      - name: event_date
+        tests:
+          - not_null
+      - name: event_name
+        description: "Name of the event (page_view, purchase, etc.)."
+
+  - name: stg_hubspot
+    description: "HubSpot deals ready to be used for revenue attribution."
+    columns:
+      - name: deal_id
+        tests:
+          - not_null
+          - unique
+      - name: deal_amount
+        description: "Revenue / amount of the deal."
+      - name: close_date
+        description: "When the deal was closed. Used to line up with touchpoints."
+
+  
+  # INTERMEDIATE LAYER
+  
+  - name: int_campaign_touchpoints
+    description: "User- and date-level touchpoints combining GA4 with ad platforms. This is the base for attribution."
+    columns:
+      - name: user_pseudo_id
+        tests:
+          - not_null
+      - name: event_date
+        tests:
+          - not_null
+      - name: campaign_name
+        description: "Campaign name coming from the ad platform or GA4."
+
+  - name: int_user_journey
+    description: "Aggregated view at user level: first touch, last touch and campaigns seen."
+    columns:
+      - name: user_pseudo_id
+        tests:
+          - not_null
+          - unique
+      - name: first_touch_date
+        description: "First time we saw this user in our tracked channels."
+      - name: last_touch_date
+        description: "Most recent interaction before converting."
+
+  
+  # MARTS / ANALYTICS LAYER
+  
+  - name: dim_campaign
+    description: "Unified list of campaigns across Google Ads and LinkedIn Ads."
+    columns:
+      - name: campaign_id
+        tests:
+          - not_null
+      - name: campaign_name
+        tests:
+          - not_null
+
+  - name: fct_attribution
+    description: "Fact table to analyze attributed revenue per user and campaign. Attribution logic can be adjusted here."
+    columns:
+      - name: user_pseudo_id
+        tests:
+          - not_null
+      - name: campaign_id
+        description: "Campaign that got (part of) the credit."
+      - name: attributed_revenue
+        description: "Revenue coming from HubSpot that we linked to this touchpoint."
+
+  - name: fct_marketing_performance
+    description: "Final table for dashboards: cost, revenue and ROAS per campaign and day."
+    columns:
+      - name: campaign_id
+        tests:
+          - not_null
+      - name: event_date
+        tests:
+          - not_null
+      - name: total_cost
+        description: "Total ad spend for that campaign and day."
+      - name: total_revenue
+        description: "Revenue attributed to that campaign."
+      - name: roas
+        description: "Return on ad spend (revenue / cost)."
